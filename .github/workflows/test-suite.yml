@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   npm-tests:
@@ -45,7 +45,7 @@ jobs:
               || { echo "pytest FAILED in $d"; FAIL=1; }
           done < <(find . -name requirements.txt -not -path "*/archive/*")
           exit $FAIL
-      - name: Evidence-Bindung (SCR-0086 idempotentes test_run-Update je Lauf + hartes Push-Gate)
+      - name: Evidence-Bindung (SCR-0086 idempotentes test_run-Update je Lauf)
         if: success()
         run: |
           python3 - <<'PY'
@@ -56,22 +56,25 @@ jobs:
           ts  = datetime.datetime.now(datetime.timezone.utc).isoformat()
           p = ".atc/evidence/evidence.yaml"
           t = open(p, encoding="utf-8").read()
-          t = re.sub(r"bound_commit: [^\n]*", "bound_commit: " + sha, t)
-          block = ("test_run:\n"
-                   "  workflow: " + wf + "\n"
-                   "  run_id: " + rid + "\n"
-                   "  commit: " + sha + "\n"
-                   "  timestamp: " + ts + "\n"
-                   "  result: PASS\n"
-                   "  runner: github-actions\n")
-          if re.search(r"(?m)^test_run:\n(?:  [^\n]*\n)+", t):
-              t = re.sub(r"(?m)^test_run:\n(?:  [^\n]*\n)+", block, t)
+          t = re.sub(r"bound_commit: [^\\n]*", "bound_commit: " + sha, t)
+          block = ("test_run:\\n"
+                   "  workflow: " + wf + "\\n"
+                   "  run_id: " + rid + "\\n"
+                   "  commit: " + sha + "\\n"
+                   "  timestamp: " + ts + "\\n"
+                   "  result: PASS\\n"
+                   "  runner: github-actions\\n")
+          if re.search(r"(?m)^test_run:\\n(?:  [^\\n]*\\n)+", t):
+              t = re.sub(r"(?m)^test_run:\\n(?:  [^\\n]*\\n)+", block, t)
           else:
-              t = t.rstrip() + "\n" + block
+              t = t.rstrip() + "\\n" + block
           open(p, "w", encoding="utf-8").write(t)
           PY
-          git config user.name "Aurora-Bot"
-          git config user.email "aurora@base44.ai"
-          git add .atc/evidence/evidence.yaml
-          git commit -m "chore(evidence): bound_commit + test_run aktualisiert (SCR-0086) [skip ci]" || echo "nichts zu committen"
-          git push
+      - name: Upload SHA-bound test evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atc-test-evidence-${{ github.sha }}-${{ github.run_id }}
+          path: .atc/evidence/evidence.yaml
+          if-no-files-found: error
+          retention-days: 90
